@@ -1,0 +1,50 @@
+chain = prompt | llm.bind_tools(TOOLS)import os
+import chainlit as cl
+
+from langchain_ollama import ChatOllama
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.tools import Tool
+from agent_tools import disk_usage  # הכלי שהגדרנו בנפרד
+
+# ───────────────────────── 1. LLM ─────────────────────────
+llm = ChatOllama(
+    model="mistral",
+    base_url=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
+)
+
+# ──────────────────────── 2. TOOLS ────────────────────────
+TOOLS = [
+    Tool.from_function(
+        disk_usage,
+        name="disk_usage",
+        description="Return human-readable disk size of a folder (du -sh).",
+    )
+]
+
+# ─────────────────────── 3. PROMPT ────────────────────────
+prompt = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "You are my local AI assistant. "
+            "If the user asks to check disk size, respond **only** by "
+            "calling the tool `disk_usage` with the appropriate `path`.",
+        ),
+        ("human", "{input}"),
+    ]
+)
+
+# ──────────────────── 4. CHAT EVENTS ─────────────────────
+@cl.on_chat_start
+async def on_start():
+    """Create the chain and store it in the user session."""
+    chain = prompt | llm.bind tools(TOOLS)
+    cl.user_session.set("chain", chain)
+
+
+@cl.on_message
+async def on_msg(msg: cl.Message):
+    """Handle a user message and stream the reply."""
+    chain = cl.user_session.get("chain")
+    response = chain.invoke({"input": msg.content})
+    await cl.Message(content=response).send()
